@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="he">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>מטרונום החייאה</title>
+
+<style>
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #000;
+  color: #fff;
+  text-align: center;
+}
+h1 { margin-top: 15px; }
+#info { font-size: 1.2em; margin: 10px; }
+#timer { font-size: 2em; margin: 10px; }
+#mode {
+  font-size: 1.8em;
+  margin: 15px;
+  color: #ff5252;
+}
+button {
+  width: 85%;
+  max-width: 320px;
+  font-size: 1.6em;
+  padding: 20px;
+  margin: 10px;
+  border: none;
+  border-radius: 15px;
+}
+.start { background: #e53935; color: white; }
+.stop { background: #555; color: white; }
+video { display: none; }
+</style>
+</head>
+
+<body>
+
+<h1>מטרונום החייאה</h1>
+
+<div id="info">
+קצב: 110 בדקה<br>
+סה״כ לחיצות: <span id="total">0</span>
+</div>
+
+<div id="mode">לחיצות: 0 / 30</div>
+<div id="timer">00:00</div>
+
+<button class="start" id="startBtn">התחל</button>
+<button class="stop" onclick="stopCPR()">עצור</button>
+
+<!-- מניעת כיבוי מסך באייפון -->
+<video id="noSleepVideo" muted loop playsinline>
+  <source src="data:video/mp4;base64,AAAAHGZ0eXBtcDQyAAAAAGlzb21pc28ybXA0MQ==" type="video/mp4">
+</video>
+
+<script>
+let bpm = 110;
+let beatInterval = null;
+let timerInterval = null;
+let seconds = 0;
+
+let compressionCount = 0;
+let totalCompressions = 0;
+let phase = "compressions"; // compressions | breaths
+let breathCount = 0;
+
+let audioCtx = null;
+let wakeLock = null;
+
+function initAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume();
+}
+
+async function requestWakeLock() {
+  try {
+    if ("wakeLock" in navigator) {
+      wakeLock = await navigator.wakeLock.request("screen");
+    }
+  } catch(e){}
+}
+
+function beep() {
+  if (!audioCtx) return;
+
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = "square";
+  osc.frequency.value = 1200;
+  gain.gain.value = 1;
+
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.07);
+
+  if (navigator.vibrate) navigator.vibrate(60);
+
+  handleCounting();
+}
+
+function handleCounting() {
+  if (phase === "compressions") {
+    compressionCount++;
+    totalCompressions++;
+    document.getElementById("total").innerText = totalCompressions;
+    document.getElementById("mode").innerText =
+      `לחיצות: ${compressionCount} / 30`;
+
+    if (compressionCount >= 30) {
+      phase = "breaths";
+      breathCount = 0;
+      document.getElementById("mode").innerText = "הנשמות: 2";
+    }
+  }
+}
+
+function startCPR() {
+  if (beatInterval) return;
+
+  initAudio();
+  requestWakeLock();
+  document.getElementById("noSleepVideo").play().catch(()=>{});
+
+  beep();
+  beatInterval = setInterval(beep, 60000 / bpm);
+
+  timerInterval = setInterval(() => {
+    seconds++;
+    const m = String(Math.floor(seconds / 60)).padStart(2, '0');
+    const s = String(seconds % 60).padStart(2, '0');
+    document.getElementById("timer").innerText = `${m}:${s}`;
+  }, 1000);
+}
+
+function stopCPR() {
+  clearInterval(beatInterval);
+  clearInterval(timerInterval);
+  beatInterval = null;
+  timerInterval = null;
+
+  seconds = 0;
+  compressionCount = 0;
+  totalCompressions = 0;
+  phase = "compressions";
+
+  document.getElementById("timer").innerText = "00:00";
+  document.getElementById("total").innerText = "0";
+  document.getElementById("mode").innerText = "לחיצות: 0 / 30";
+
+  if (wakeLock) {
+    wakeLock.release();
+    wakeLock = null;
+  }
+}
+
+document.getElementById("startBtn").addEventListener("click", startCPR);
+
+// מעבר ידני מהנשמות חזרה ללחיצות (לחיצה על המסך)
+document.body.addEventListener("click", () => {
+  if (phase === "breaths") {
+    breathCount++;
+    if (breathCount >= 2) {
+      phase = "compressions";
+      compressionCount = 0;
+      document.getElementById("mode").innerText = "לחיצות: 0 / 30";
+    }
+  }
+});
+</script>
+
+</body>
+</html>
